@@ -1,12 +1,19 @@
 ﻿# ensp-mcp 一键部署脚本
 # 双击同目录下的“一键部署.bat”运行即可；也可手动执行：
 #   powershell -NoProfile -ExecutionPolicy Bypass -File deploy.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File deploy.ps1 -SkipSkill   # 只装 MCP，不装技能
+#   powershell -NoProfile -ExecutionPolicy Bypass -File deploy.ps1 -OnlySkill   # 只装/更新技能
+param(
+    [switch]$SkipSkill,
+    [switch]$OnlySkill
+)
 $ErrorActionPreference = 'Stop'
 $env:PYTHONIOENCODING = 'utf-8'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 $root = $PSScriptRoot
+if ($OnlySkill -and $SkipSkill) { throw "OnlySkill 和 SkipSkill 不能同时使用" }
 
-Write-Host "=== ensp-mcp 一键部署 ===" -ForegroundColor Cyan
+Write-Host "=== eNSP 一键部署（MCP 1.3.0 + ensp-lab-runner 技能 3.9）===" -ForegroundColor Cyan
 Write-Host "目录: $root"
 Write-Host ""
 
@@ -91,6 +98,73 @@ function Find-Python {
     return $null
 }
 
+# ---------------------------------------------------------------------------
+# 安装 ensp-lab-runner 技能（与 MCP 一体部署）
+#   目标：%USERPROFILE%\.workbuddy\skills\ensp-lab-runner
+#         以及 %USERPROFILE%\.claude\skills\ensp-lab-runner（存在 .claude 时）
+#   幂等：已存在则覆盖更新，不删除目标目录里用户自己加的文件
+# ---------------------------------------------------------------------------
+function Install-LabSkill {
+    $src = Join-Path $root 'skills\ensp-lab-runner'
+    $srcMd = Join-Path $src 'SKILL.md'
+    if (-not (Test-Path $srcMd)) {
+        Write-Host "包内缺少 skills\ensp-lab-runner\SKILL.md，跳过技能安装。" -ForegroundColor Yellow
+        return $false
+    }
+
+    $head = Get-Content $srcMd -TotalCount 6 -Encoding UTF8
+    if (-not (($head -join "`n") -match 'name:\s*ensp-lab-runner')) {
+        Write-Host "SKILL.md 头部缺少 name: ensp-lab-runner，可能不是有效技能，仍继续安装。" -ForegroundColor Yellow
+    }
+    # references\ 是 3.9 起的通用手册（.paper 路线 + 题型矩阵）；缺了技能仍能用，但会少掉这两块
+    if (-not (Test-Path (Join-Path $src 'references'))) {
+        Write-Host "包内缺少 skills\ensp-lab-runner\references\（不影响安装，但会缺 .paper 通用手册）。" -ForegroundColor Yellow
+    }
+
+    $targets = New-Object System.Collections.ArrayList
+    [void]$targets.Add((Join-Path $env:USERPROFILE '.workbuddy\skills\ensp-lab-runner'))
+    if (Test-Path (Join-Path $env:USERPROFILE '.claude')) {
+        [void]$targets.Add((Join-Path $env:USERPROFILE '.claude\skills\ensp-lab-runner'))
+    }
+
+    $allOk = $true
+    foreach ($dst in $targets) {
+        try {
+            $parent = Split-Path $dst
+            if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+            $existed = Test-Path $dst
+            if (-not $existed) { New-Item -ItemType Directory -Path $dst -Force | Out-Null }
+
+            Copy-Item -Path (Join-Path $src '*') -Destination $dst -Recurse -Force -ErrorAction Stop
+
+            if (-not (Test-Path (Join-Path $dst 'SKILL.md'))) { throw "复制后缺少 SKILL.md" }
+            $pyCount = @(Get-ChildItem (Join-Path $dst 'scripts') -Filter '*.py' -ErrorAction SilentlyContinue).Count
+            $refCount = @(Get-ChildItem (Join-Path $dst 'references') -Filter '*.md' -ErrorAction SilentlyContinue).Count
+            $detail = if ($refCount -gt 0) { "{0} 个脚本 + {1} 份参考手册" -f $pyCount, $refCount } else { "{0} 个脚本" -f $pyCount }
+            if ($existed) {
+                Write-Host ("  技能已更新: {0}（{1}）" -f $dst, $detail) -ForegroundColor Green
+            } else {
+                Write-Host ("  技能已安装: {0}（{1}）" -f $dst, $detail) -ForegroundColor Green
+            }
+        } catch {
+            $allOk = $false
+            Write-Host ("  技能安装失败: {0} -> {1}" -f $dst, $_.Exception.Message) -ForegroundColor Red
+        }
+    }
+    return $allOk
+}
+
+if ($OnlySkill) {
+    Write-Host "仅安装技能 ensp-lab-runner（跳过 MCP 部署）..." -ForegroundColor Yellow
+    Write-Host ""
+    $skillOk = Install-LabSkill
+    Write-Host ""
+    if (-not $skillOk) { throw "技能安装失败" }
+    Write-Host "完成。新开一个会话后技能才会被扫描加载。" -ForegroundColor Green
+    Write-Host ("技能目录: {0}" -f (Join-Path $env:USERPROFILE '.workbuddy\skills\ensp-lab-runner')) -ForegroundColor Green
+    exit 0
+}
+
 # 1. Python 3.10+
 $python = Find-Python
 if (-not $python) {
@@ -152,6 +226,16 @@ Write-Host ""
 Write-Host "运行环境自检 ..." -ForegroundColor Yellow
 & $venvPy -m ensp_mcp.doctor
 
+# 5b. 安装 ensp-lab-runner 技能（与 MCP 一起装好，不需要单独操作）
+if (-not $SkipSkill) {
+    Write-Host ""
+    Write-Host "安装 ensp-lab-runner 技能（执行手册 + .paper 通用流程 + 离线解析器）..." -ForegroundColor Yellow
+    if (-not (Install-LabSkill)) { throw "技能安装失败" }
+} else {
+    Write-Host ""
+    Write-Host "已指定 -SkipSkill，跳过技能安装。" -ForegroundColor Yellow
+}
+
 # 6. 注册到 Claude Code（user 作用域）
 # 优先用 npm 的 claude.cmd：PowerShell 直接调用 claude.ps1 时会吞掉分隔符“--”，
 # 导致 -m 被 claude 当成自身选项而报 unknown option。
@@ -211,3 +295,6 @@ Write-Host ""
 Write-Host "部署完成（ensp-mcp 1.3.0，19 个工具）。请重启 Claude Code / WorkBuddy 后使用。" -ForegroundColor Green
 Write-Host "新增 device_batch（多设备并发）与 lab_verify（实验自动验收）两个工具。" -ForegroundColor Green
 Write-Host "Host-Only 网卡已由脚本自动检查/创建；USG6000V、SVRP（NE40E）镜像未安装时仅对应型号不可用。" -ForegroundColor Green
+if (-not $SkipSkill) {
+    Write-Host "已同时安装 ensp-lab-runner 技能：重启后直接说「按这个文档做实验 @xxx.docx」或直接给 .paper 即可。" -ForegroundColor Green
+}

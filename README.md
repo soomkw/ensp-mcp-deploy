@@ -1,59 +1,36 @@
-# eNSP MCP 一键部署包 3.0，针对大学生网络作业专用，不涉及商业下载Releases中的压缩包，一键部署即可使用（要在agent的连接器/mcp页信任此工具），建议在公共电脑里使用，未针对垃圾文件进行优化。下面有提示词范例**要同时向agent提交范例拓扑图跟老师的任务要求，学号等，要提醒每个设备配置完要save**
+# eNSP MCP Windows 一键部署包 3.9
 
-在 Windows 上一条命令部署 **ensp-mcp 1.3.0**，并自动注册到 **Claude Code** 和 **WorkBuddy**。
+本包包含 ensp-mcp 1.3.0、Windows 安装入口和 ensp-lab-runner 教学技能。3.9 增加技能安装选项和离线 .paper 拓扑解析。MCP 源码和署名见 [ensp-mcp-1.3.0](ensp-mcp-1.3.0)，其许可证见 [LICENSE](ensp-mcp-1.3.0/LICENSE)。
 
-> **3.0 新增：命令留痕可视化 + 多设备并发 + 实验自动验收。**
-> 用 MCP 配设备时，每台设备收到的每条命令都会自动记录；`command_trace` 生成 HTML 报告
-> （左边拓扑图带命令数/失败数角标，右边按设备列明细，带时间、来源、✓/✕ 和可展开回显）。
-> `device_batch` 一次并发下发到多台设备（默认 4 台同时，最大 16），单台失败不影响其他；
-> `lab_verify` 按规则判定实验是否真的做对了，直接给 PASS / FAIL。
-> 想先看效果，双击 `示例\命令留痕示例.html`。
+## Windows 安装
 
----
+获取此版本的完整仓库并解压。在已安装 eNSP 的 Windows 实验机上，双击 `一键部署.bat`，它调用同目录的 `deploy.ps1`。脚本安装 MCP、复制技能、配置客户端。安装后重新启动客户端，在 WorkBuddy 的连接器设置中信任 ensp-mcp。
 
-## 一、一键部署（每台电脑都一样）
+从仓库根目录运行以下任一命令，可单独安装一项：
 
-1. 把整个 `大牛逼文件夹3.0` 拷到目标电脑任意位置（路径含中文、空格都没问题）
-2. 双击 **`一键部署.bat`**，等它跑完
-3. 重启客户端：
-   - **Claude Code**：`/mcp` 里看 `ensp-mcp` 是否 ✔ Connected
-   - **WorkBuddy**：左下角 `+` → 连接器管理 → 自定义连接器 → 对 `ensp-mcp` 点**信任**
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy.ps1 -OnlySkill
+powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy.ps1 -SkipSkill
+```
 
-脚本自动完成：
+技能默认复制到用户目录的 `.workbuddy/skills/ensp-lab-runner`，已有 `.claude` 目录时也会安装到该客户端。安装会更新目标目录中的同名技能文件。
 
-| 步骤 | 内容 |
-|---|---|
-| 1 | 检测 Python ≥ 3.10，没有就静默安装本包的 Python 3.12.10（仅当前用户，不改系统 PATH） |
-| 2 | 在 `%USERPROFILE%\.venvs\ensp-mcp` 建独立虚拟环境（已存在则复用） |
-| 3 | 结束占用旧版本的进程、清掉上次中断的残留，然后从 `wheelhouse` 离线安装 `ensp-mcp 1.3.0` |
-| 4 | 检查/创建 VirtualBox Host-Only 网卡（缺失时仅这一步弹 UAC 提权） |
-| 5 | 运行环境自检 `python -m ensp_mcp.doctor` |
-| 6 | 注册到 Claude Code（有 `claude` 命令时） |
-| 7 | 合并写入 `%USERPROFILE%\.workbuddy\mcp.json`（已有的其他 MCP 配置会保留） |
+## 教学实验
 
-> wheel 缓存按 **Windows x64 + Python 3.12** 准备。目标机若是 Python 3.10/3.11，
-> 离线安装会失败，脚本自动改用**源码目录**联网安装（`ensp-mcp-1.3.0\`）。
+[技能手册](skills/ensp-lab-runner/SKILL.md) 介绍如何从题目、已有拓扑或 .paper 开始，并附 VLAN、端口隔离、生成树、链路聚合和静态路由的配置与检查示例。
 
----
+读取本地实验文件，或将摘要导出为 JSON：
 
-## 二、目录内容
+```powershell
+python skills/ensp-lab-runner/scripts/paper_parse.py example.paper --json summary.json
+```
 
-| 文件/目录 | 说明 |
-|---|---|
-| `一键部署.bat` | 双击入口 |
-| `deploy.ps1` | 部署脚本主体（Python 检测 → venv → 安装 → 网卡 → 自检 → 注册） |
-| `python-3.12.10-amd64.exe` | 官方 Python 安装包（用户级静默安装，26 MB） |
-| `wheelhouse\` | 全部依赖 wheel + `ensp_mcp-1.3.0` wheel（离线安装用，约 23 MB） |
-| `ensp-mcp-1.3.0\` | MCP 完整源码（可读、可改；改完 `pip install -e .` 或重跑脚本） |
-| `ensp-mcp-1.3.0.zip` | 源码压缩包（备份/分发用） |
-| `示例\命令留痕示例.html` | 可视化报告样例（15 台设备 / 43 条命令） |
-| `示例\验收报告示例.json` | `lab_verify` 输出样例（含 PASS / FAIL 与未满足条件） |
-| `示例\demo-campus.topo` | 样例拓扑，可配合示例报告对照 |
+可以用 [合成练习](示例/拓扑核对练习.md) 演练配置与验收。
 
----
+现有 MCP 的完整使用说明见 [库文档](ensp-mcp-1.3.0/README.md)。
 
 ## 三、使用流程
-提示词范例：（word/txt作业要求）（拓扑图范例）使用ensp mcp完成，19个工具选最便捷的，姓名XXX，学号X，按要求完成任务，每个设备配置完要save。
+提示词示例：请根据实验要求和拓扑图核对交换机两端的 VLAN，记录验证结果并保存实验配置。
 
 ```
 environment_check → list_models → topo_create → topo_add_devices
@@ -161,11 +138,3 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.ensp-mcp"   # 命令留痕日志�
 
 WorkBuddy 侧：删掉 `%USERPROFILE%\.workbuddy\mcp.json` 里的 `ensp-mcp` 条目，或直接在连接器管理里移除。
 Python 3.12 如不再需要，可在「设置 → 应用」中卸载。
-
-## 部署包 3.9 的离线 .paper 解析工具
-
-用 Python 3 在仓库根目录运行以下命令，查看实验题目、设备和连线，并将摘要另存为 JSON。此工具可以独立运行。
-
-```powershell
-python skills/ensp-lab-runner/scripts/paper_parse.py example.paper --json summary.json
-```
