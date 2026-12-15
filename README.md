@@ -161,3 +161,11 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.ensp-mcp"   # 命令留痕日志�
 
 WorkBuddy 侧：删掉 `%USERPROFILE%\.workbuddy\mcp.json` 里的 `ensp-mcp` 条目，或直接在连接器管理里移除。
 Python 3.12 如不再需要，可在「设置 → 应用」中卸载。
+
+## 部署包 3.9 的离线 .paper 解析工具
+
+用 Python 3 在仓库根目录运行以下命令，查看实验题目、设备和连线，并将摘要另存为 JSON。此工具可以独立运行。
+
+```powershell
+python skills/ensp-lab-runner/scripts/paper_parse.py example.paper --json summary.json
+```
